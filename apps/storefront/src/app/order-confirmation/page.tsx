@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   PackageCheck,
-  Search,
 } from "lucide-react";
 
 import StoreFrontFooter from "@/components/layout/StoreFrontFooter";
@@ -49,23 +48,14 @@ interface OrderDetails {
   items: OrderItem[];
 }
 
-const inputClassName =
-  "mt-2 h-12 w-full border border-border bg-white px-4 text-sm text-foreground outline-none transition-colors placeholder:text-muted focus:border-foreground";
-
-async function retrieveOrder(
-  orderNumber: string,
-  email: string,
-): Promise<OrderDetails> {
-  const response = await fetch("/api/orders/lookup", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
+async function retrieveOrder(orderNumber: string): Promise<OrderDetails> {
+  const response = await fetch(
+    `/api/orders/${encodeURIComponent(orderNumber)}`,
+    {
+      method: "GET",
+      cache: "no-store",
     },
-    body: JSON.stringify({
-      orderNumber,
-      email,
-    }),
-  });
+  );
 
   const result = await response.json();
 
@@ -82,7 +72,7 @@ async function retrieveOrder(
     subtotal: Number(result.order.subtotal),
     deliveryFee: Number(result.order.deliveryFee),
     total: Number(result.order.total),
-    items: result.order.items.map((item: OrderItem) => ({
+    items: (result.order.items ?? []).map((item: OrderItem) => ({
       ...item,
       unit_price: Number(item.unit_price),
       line_total: Number(item.line_total),
@@ -92,57 +82,55 @@ async function retrieveOrder(
 }
 
 export default function OrderConfirmationPage() {
-  const [orderNumber, setOrderNumber] = useState("");
-  const [email, setEmail] = useState("");
-
   const [order, setOrder] = useState<OrderDetails | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const reference = params.get("orderNumber") ?? "";
+    let isActive = true;
 
-    if (reference) {
-      setOrderNumber(reference);
+    async function loadOrder() {
+      const params = new URLSearchParams(window.location.search);
+      const reference = params.get("orderNumber")?.trim() ?? "";
+
+      if (!reference) {
+        setErrorMessage(
+          "We couldn't find an order reference. Please return to checkout if you haven't completed your order.",
+        );
+        setIsLoading(false);
+        return;
+      }
+
+      try {
+        setIsLoading(true);
+        setErrorMessage("");
+
+        const result = await retrieveOrder(reference);
+
+        if (isActive) {
+          setOrder(result);
+        }
+      } catch (error) {
+        if (isActive) {
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : "Something went wrong. Please try again.",
+          );
+        }
+      } finally {
+        if (isActive) {
+          setIsLoading(false);
+        }
+      }
     }
+
+    loadOrder();
+
+    return () => {
+      isActive = false;
+    };
   }, []);
-
-  async function handleRetrieveOrder(
-    event: React.FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault();
-
-    setIsLoading(true);
-    setErrorMessage("");
-    setOrder(null);
-
-    try {
-      const trimmedOrderNumber = orderNumber.trim();
-      const result = await retrieveOrder(
-        trimmedOrderNumber,
-        email.trim(),
-      );
-
-      setOrder(result);
-
-      window.history.replaceState(
-        null,
-        "",
-        `/order-confirmation?orderNumber=${encodeURIComponent(
-          trimmedOrderNumber,
-        )}`,
-      );
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong. Please try again.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }
 
   return (
     <>
@@ -168,77 +156,32 @@ export default function OrderConfirmationPage() {
             </h1>
 
             <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-muted">
-              Enter your order reference and the email address used
-              during checkout to retrieve your order details.
+              Thank you for shopping with KOMPLEX. Your order details are
+              displayed below.
             </p>
           </div>
 
-          <form
-            onSubmit={handleRetrieveOrder}
-            className="mx-auto max-w-xl border border-border p-5 sm:p-7"
-          >
-            <div>
-              <label
-                htmlFor="orderNumber"
-                className="block text-sm font-medium text-foreground"
-              >
-                Order Reference
-              </label>
-
-              <input
-                id="orderNumber"
-                type="text"
-                value={orderNumber}
-                onChange={(event) => setOrderNumber(event.target.value)}
-                placeholder="e.g. KPX-60189AFD3D9E"
-                required
-                maxLength={16}
-                className={inputClassName}
-              />
+          {isLoading && (
+            <div className="mx-auto mt-10 flex max-w-xl justify-center border border-border p-8 text-sm text-muted">
+              Retrieving your order details...
             </div>
+          )}
 
-            <div className="mt-5">
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-foreground"
-              >
-                Email Address
-              </label>
-
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="Enter your checkout email"
-                required
-                maxLength={254}
-                className={inputClassName}
-              />
-            </div>
-
-            {errorMessage && (
+          {errorMessage && !isLoading && (
+            <div className="mx-auto mt-10 max-w-xl border border-red-200 bg-red-50 p-5 text-center">
               <p
                 role="alert"
-                className="mt-5 border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-700"
+                className="text-sm leading-6 text-red-700"
               >
                 {errorMessage}
               </p>
-            )}
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="mt-6 flex h-12 w-full items-center justify-center gap-2 bg-foreground px-5 text-sm font-medium text-white transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Search size={16} />
-              {isLoading ? "Retrieving Order..." : "Find My Order"}
-            </button>
-          </form>
-
-          {isLoading && !order && (
-            <div className="mt-10 flex justify-center text-sm text-muted">
-              Retrieving your order details...
+              <Link
+                href="/"
+                className="mt-5 inline-flex h-11 items-center justify-center bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-accent"
+              >
+                Return to Store
+              </Link>
             </div>
           )}
 
@@ -256,7 +199,7 @@ export default function OrderConfirmationPage() {
                 </h2>
 
                 <p className="mt-2 text-sm text-muted">
-                  Your order has been retrieved successfully.
+                  Your order has been placed successfully.
                 </p>
               </div>
 
